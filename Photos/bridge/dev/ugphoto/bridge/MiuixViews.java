@@ -93,7 +93,8 @@ final class MiuixViews {
         if (Build.VERSION.SDK_INT >= 29) window.setNavigationBarContrastEnforced(false);
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false);
-            WindowInsetsController controller = window.getInsetsController();
+            // Both the editor and the sheet apply their insets before setContentView installs the decor.
+            WindowInsetsController controller = window.getDecorView().getWindowInsetsController();
             int bars = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
                     | WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
             if (controller != null) controller.setSystemBarsAppearance(colors.dark ? 0 : bars, bars);

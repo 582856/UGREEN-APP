@@ -51,6 +51,9 @@ public final class AuditMiuixDex {
                 boolean module = file.equals("classes13.dex");
                 if (bridge) {
                     require(dex.getStringSection().contains("dev.ugphoto.miuix.MiuixSortActivity"), "Missing MIUIX settings route");
+                    require(dex.getMethodSection().stream().anyMatch(m -> m.toString().equals(
+                            "Landroid/view/View;->getWindowInsetsController()Landroid/view/WindowInsetsController;")),
+                            "Missing decor-based inset handling for the editor and favorites");
                     for (String type : dex.getTypeSection())
                         require(!type.contains(BRIDGE + "Stub"), "Unresolved placeholder " + type);
                 }
