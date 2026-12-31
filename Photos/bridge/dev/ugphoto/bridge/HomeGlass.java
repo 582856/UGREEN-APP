@@ -1,0 +1,85 @@
+package dev.ugphoto.bridge;
+
+import android.app.Activity;
+import android.content.res.Configuration;
+import android.graphics.BlendMode;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.os.Build;
+import android.util.Log;
+import java.lang.reflect.Proxy;
+import static dev.ugphoto.bridge.RotationReflection.call;
+import static dev.ugphoto.bridge.RotationReflection.field;
+
+/** The pager ends above the bar. Let its lower edge tint the capsule without covering the last row. */
+final class HomeGlass {
+    private final float density;
+    private final boolean dark;
+    private final Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint layer = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path outline = new Path();
+    private boolean reported;
+
+    private HomeGlass(Activity activity) {
+        density = activity.getResources().getDisplayMetrics().density;
+        dark = (activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        // MIUIX GlassShadows.Float uses 24 source pixels at 3x density, without a vertical offset.
+        shadow.setColor(dark ? 0xff202020 : 0xffffffff);
+        shadow.setShadowLayer(8f * density, 0, 0, 0x0d000000);
+    }
+
+    static Object wrap(Object modifier, Activity activity) {
+        try {
+            HomeGlass glass = new HomeGlass(activity);
+            Class<?> fn = Class.forName("fvi");
+            Object unit = NativeSession.staticField("hl90", "a");
+            Object draw = Proxy.newProxyInstance(fn.getClassLoader(), new Class<?>[]{fn}, (proxy, method, args) -> {
+                if (method.getName().equals("invoke")) {
+                    try { glass.draw(args[0]); }
+                    catch (Exception e) { Log.w("UgPhotoBar", "Glass fallback: " + e.getClass().getSimpleName()); }
+                    return unit;
+                }
+                if (method.getName().equals("hashCode")) return System.identityHashCode(proxy);
+                if (method.getName().equals("equals")) return proxy == args[0];
+                return "GalleryGlass";
+            });
+            return Class.forName("tq4").getMethod("r", Class.forName("yar"), fn).invoke(null, modifier, draw);
+        } catch (Exception e) {
+            Log.w("UgPhotoBar", "Glass modifier: " + e.getClass().getSimpleName());
+            return modifier;
+        }
+    }
+
+    private void draw(Object scope) throws Exception {
+        Object wrapper = call(call(scope, "J0"), "w");
+        Canvas canvas = (Canvas) field(wrapper, "a").get(wrapper);
+        long size = (Long) call(scope, "h");
+        float w = Float.intBitsToFloat((int)(size >>> 32));
+        float h = Float.intBitsToFloat((int)size);
+        if (w <= 0 || h <= 0) return;
+        float radius = Math.min(h / 2, 32f * density);
+        outline.rewind();
+        outline.addRoundRect(0, 0, w, h, radius, radius, Path.Direction.CW);
+        int save = canvas.save();
+        try {
+            canvas.clipOutPath(outline);
+            canvas.drawRoundRect(0, 0, w, h, radius, radius, shadow);
+        } finally { canvas.restoreToCount(save); }
+
+        // Adapt MIUIX PuredThinGlass to the actual backdrop, before native text and icons.
+        if (Build.VERSION.SDK_INT >= 29) {
+            layer.setColor(dark ? 0x66565656 : 0x99ffffff);
+            layer.setBlendMode(dark ? BlendMode.LUMINOSITY : BlendMode.SOFT_LIGHT);
+            canvas.drawPath(outline, layer);
+            layer.setColor(dark ? 0x993f3f3f : 0x66ffffff);
+            layer.setBlendMode(dark ? BlendMode.OVERLAY : BlendMode.HARD_LIGHT);
+            canvas.drawPath(outline, layer);
+        }
+        if (!reported) {
+            reported = true;
+            Log.i("UgPhotoBar", "Glass surface dp=" + Math.round(w/density) + "x" + Math.round(h/density));
+        }
+    }
+}
