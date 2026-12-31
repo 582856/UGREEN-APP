@@ -26,3 +26,5 @@ local.properties
 .venv/
 .idea/
 .vscode/
+.gradle/
+.kotlin/

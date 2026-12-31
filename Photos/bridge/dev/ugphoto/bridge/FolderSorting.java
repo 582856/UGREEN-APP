@@ -37,7 +37,7 @@ public final class FolderSorting implements Application.ActivityLifecycleCallbac
         instance.home = new WeakReference<>(activity);
     }
 
-    static FolderSortPolicy policy(Context context) {
+    public static FolderSortPolicy policy(Context context) {
         SharedPreferences prefs = context.getSharedPreferences("ugphoto-folder-sort", Context.MODE_PRIVATE);
         return new FolderSortPolicy(new FolderSortPolicy.Store() {
             public String get(String key) { return prefs.getString(key, null); }

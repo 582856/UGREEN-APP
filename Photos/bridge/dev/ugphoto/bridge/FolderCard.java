@@ -4,6 +4,7 @@ import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Shader;
+import android.graphics.Typeface;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.Log;
@@ -20,15 +21,18 @@ public final class FolderCard {
     private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint number = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shade = new Paint();
-    private float width, height, inset;
+    private final Paint badge = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private float width, height, inset, countWidth, countPadding;
     private String label;
 
     private FolderCard(String name, int count) {
         this.name = name == null ? "" : name;
         this.count = Integer.toString(count);
         text.setColor(0xffffffff);
+        text.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         number.setColor(0xffffffff);
         number.setTextAlign(Paint.Align.RIGHT);
+        badge.setColor(0x4d000000);
     }
 
     // Compose resolves the outline again when a cell changes size during a pinch.
@@ -106,22 +110,36 @@ public final class FolderCard {
         Canvas canvas = (Canvas) field(wrapper, "a").get(wrapper);
         if (width != w || height != h) {
             float dp = (float) call(scope, "getDensity");
-            text.setTextSize(Math.min(13f * dp, Math.min(w, h) * .2f));
-            inset = Math.min(9f * dp, w * .1f);
+            float shortEdge = Math.min(w, h);
+            float sizePx = Math.min(13f * dp, shortEdge * .2f);
+            text.setTextSize(sizePx);
+            text.setShadowLayer(dp, 0, dp * .5f, 0x52000000);
+            inset = Math.min(8f * dp, w * .1f);
             float gap = Math.min(6f * dp, w * .06f);
             float room = w - 2 * inset - gap;
-            number.setTextSize(text.getTextSize());
+            number.setTextSize(sizePx * .88f);
             float needed = number.measureText(count);
             if (needed > room * .6f) number.setTextSize(number.getTextSize() * room * .6f / needed);
-            label = TextUtils.ellipsize(name, text, room - number.measureText(count), TextUtils.TruncateAt.END).toString();
-            shade.setShader(new LinearGradient(0, h - text.getTextSize() * 3, 0, h,
-                    0x00000000, 0xb3000000, Shader.TileMode.CLAMP));
+            countWidth = number.measureText(count);
+            // Dense year tiles and large counts need the space for the actual label.
+            countPadding = shortEdge >= 80f * dp && room - countWidth >= 3f * sizePx
+                    ? Math.max(5f * dp, (20f * dp - countWidth) / 2f) : 0;
+            label = TextUtils.ellipsize(name, text, room - countWidth - 2 * countPadding,
+                    TextUtils.TruncateAt.END).toString();
+            shade.setShader(new LinearGradient(0, h - sizePx * 3.4f, 0, h,
+                    0x00000000, 0xc0000000, Shader.TileMode.CLAMP));
             width = w;
             height = h;
         }
-        canvas.drawRect(0, h - text.getTextSize() * 3, w, h, shade);
-        float baseline = h - text.getTextSize() * .7f;
+        canvas.drawRect(0, h - text.getTextSize() * 3.4f, w, h, shade);
+        float baseline = h - text.getTextSize() * .8f;
         canvas.drawText(label, inset, baseline, text);
-        canvas.drawText(count, w - inset, baseline, number);
+        if (countPadding > 0) {
+            float middle = baseline - .35f * number.getTextSize();
+            float radius = .8f * number.getTextSize();
+            canvas.drawRoundRect(w - inset - countWidth - 2 * countPadding, middle - radius,
+                    w - inset, middle + radius, radius, radius, badge);
+        }
+        canvas.drawText(count, w - inset - countPadding, baseline, number);
     }
 }

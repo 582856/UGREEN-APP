@@ -103,7 +103,13 @@ public final class ToolbarCustomization {
             invoke(settings, "d", "底栏顺序编辑", "", false, click, null, composer, 0, 16);
             Object sorting = Proxy.newProxyInstance(function.getClassLoader(), new Class<?>[]{function}, (proxy, method, args) -> {
                 if (method.getName().equals("invoke")) {
-                    context.startActivity(new Intent(context, FolderSortSettingsActivity.class));
+                    Class<?> page;
+                    try {
+                        page = Class.forName("dev.ugphoto.miuix.MiuixSortActivity");
+                    } catch (ClassNotFoundException | LinkageError unavailable) {
+                        page = FolderSortSettingsActivity.class;
+                    }
+                    context.startActivity(new Intent(context, page));
                     return unit;
                 }
                 if (method.getName().equals("hashCode")) return System.identityHashCode(proxy);

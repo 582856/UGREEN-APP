@@ -1,0 +1,42 @@
+plugins {
+    id 'com.android.application' version '9.5.3'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.4.20'
+}
+
+android {
+    namespace 'dev.ugphoto.miuix'
+    compileSdk 37
+    defaultConfig {
+        applicationId 'dev.ugphoto.miuix'
+        minSdk 24
+        targetSdk 37
+    }
+    buildFeatures { compose true }
+    testOptions { unitTests.includeAndroidResources = true }
+    androidResources {
+        additionalParameters += ['--stable-ids', file('../build/host-ids.txt').absolutePath]
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'miuix.pro'
+        }
+    }
+}
+
+dependencies {
+    compileOnly files(providers.gradleProperty('bridgeJar').getOrElse('../build/bridge.jar'))
+    testImplementation files(providers.gradleProperty('bridgeJar').getOrElse('../build/bridge.jar'))
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.18.1'
+    testImplementation 'androidx.compose.ui:ui-test-junit4:1.12.0'
+    implementation 'androidx.activity:activity-compose:1.13.0'
+    implementation 'top.yukonga.miuix.kmp:miuix-ui:0.9.4'
+    implementation 'top.yukonga.miuix.kmp:miuix-preference:0.9.4'
+    implementation 'top.yukonga.miuix.kmp:miuix-icons:0.9.4'
+}

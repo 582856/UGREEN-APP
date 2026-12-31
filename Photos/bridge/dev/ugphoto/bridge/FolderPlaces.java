@@ -1,26 +1,26 @@
 package dev.ugphoto.bridge;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.SharedPreferences;
-import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
 import android.text.InputFilter;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.Window;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -37,8 +37,10 @@ import static dev.ugphoto.bridge.RotationReflection.call;
 import static dev.ugphoto.bridge.RotationReflection.field;
 
 final class FolderPlaces extends Dialog {
-    private static final int ROW = 66;
     private final Activity host;
+    private final MiuixViews views;
+    private final MiuixTheme colors;
+    private final int rowHeight;
     private final String key;
     private final SharedPreferences prefs;
     private final List<JSONObject> current;
@@ -46,7 +48,6 @@ final class FolderPlaces extends Dialog {
     private final LinearLayout rows;
     private final ScrollView scroll;
     private final TextView add;
-    private final int ink, muted, blue, tint;
 
     private static final class Place {
         final List<JSONObject> trail;
@@ -176,63 +177,66 @@ final class FolderPlaces extends Dialog {
             List<JSONObject> route = FolderMemory.decode(item.getString("route"));
             if (!route.isEmpty()) places.add(new Place(route, item.getString("label")));
         }
-        boolean dark = (activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
-        ink = dark ? 0xfff4f5f8 : 0xff171b24;
-        muted = dark ? 0xffa0a6b3 : 0xff707786;
-        blue = dark ? 0xff81b4ff : 0xff1769ed;
-        tint = dark ? 0xff223552 : 0xffeaf2ff;
+        views = new MiuixViews(activity);
+        colors = views.colors;
+        rowHeight = dp(72 + Math.round(42 * Math.max(0, activity.getResources().getConfiguration().fontScale - 1)));
         setOwnerActivity(activity);
         setCanceledOnTouchOutside(true);
         Window w = getWindow();
         w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
-                | WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        w.setStatusBarColor(Color.TRANSPARENT);
-        w.setNavigationBarColor(Color.TRANSPARENT);
-        w.setNavigationBarContrastEnforced(false);
-        w.setDecorFitsSystemWindows(false);
+        w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         w.setDimAmount(.32f);
         w.setWindowAnimations(android.R.style.Animation_InputMethod);
         LinearLayout sheet = column();
-        GradientDrawable bg = rounded(dark ? 0xff202126 : 0xffffffff, 0);
-        float r = dp(26);
+        GradientDrawable bg = views.rounded(colors.background, 0);
+        float r = dp(28);
         bg.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
         sheet.setBackground(bg);
         sheet.setClickable(true);
-        sheet.setOnApplyWindowInsetsListener((v, insets) -> {
-            android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
-            v.setPadding(dp(16)+bars.left, 0, dp(16)+bars.right, dp(10)+bars.bottom);
-            return insets;
-        });
+        views.edgeToEdge(w, sheet, true);
         LinearLayout header = column();
         header.setGravity(Gravity.CENTER_HORIZONTAL);
-        header.setPadding(0,dp(10),0,dp(8));
+        header.setPadding(0, dp(10), 0, dp(10));
         View grip = new View(activity);
-        grip.setBackground(rounded(dark ? 0xff636671 : 0xffd6d9e1, 3));
-        header.addView(grip, dp(38), dp(4));
+        grip.setBackground(views.rounded(colors.muted, 2));
+        grip.setAlpha(.3f);
+        header.addView(grip, dp(36), dp(4));
         LinearLayout title = new LinearLayout(activity);
         title.setGravity(Gravity.CENTER_VERTICAL);
-        TextView heading = text("收藏路径", 20, ink);
-        heading.getPaint().setFakeBoldText(true);
+        title.setPadding(0, dp(6), 0, 0);
+        ImageView close = views.icon("gallery_close", colors.text);
+        close.setContentDescription("关闭收藏路径");
+        close.setPadding(dp(13), dp(13), dp(13), dp(13));
+        close.setOnClickListener(v -> dismiss());
+        views.feedback(close, 24);
+        LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(dp(48), dp(48));
+        closeParams.setMarginEnd(dp(24));
+        title.addView(close, closeParams);
+        TextView heading = text("收藏路径", 18, colors.text);
+        heading.setGravity(Gravity.CENTER);
+        MiuixViews.medium(heading);
         title.addView(heading, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
-        add = text("收藏当前路径", 14, blue);
+        add = text("收藏", 15, colors.primary);
+        MiuixViews.medium(add);
         add.setGravity(Gravity.CENTER);
-        add.setPadding(dp(12),0,dp(12),0);
-        add.setBackground(rounded(tint, 18));
+        views.feedback(add, 16);
         add.setOnClickListener(v -> {
+            if (current.isEmpty()) return;
             places.add(new Place(current, current.get(current.size()-1).optString("name")));
             save();
             scrollToEnd();
         });
-        title.addView(add, WRAP_CONTENT, dp(36));
-        header.addView(title, MATCH_PARENT, dp(55));
+        title.addView(add, dp(72), dp(48));
+        header.addView(title, MATCH_PARENT, dp(54));
         sheet.addView(header, MATCH_PARENT, WRAP_CONTENT);
         header.setOnTouchListener(new View.OnTouchListener() {
             float start;
             @Override public boolean onTouch(View view, MotionEvent event) {
                 switch (event.getActionMasked()) {
-                    case MotionEvent.ACTION_DOWN: start = event.getRawY(); break;
+                    case MotionEvent.ACTION_DOWN:
+                        sheet.animate().cancel();
+                        start = event.getRawY() - sheet.getTranslationY();
+                        break;
                     case MotionEvent.ACTION_MOVE: sheet.setTranslationY(Math.max(0,event.getRawY()-start)); break;
                     case MotionEvent.ACTION_UP:
                         if (sheet.getTranslationY() > dp(44)) { dismiss(); break; }
@@ -241,36 +245,39 @@ final class FolderPlaces extends Dialog {
                 return true;
             }
         });
-        LinearLayout last = row("↩", "返回上个位置", previous == null ? "暂无跳转记录" : previous);
-        last.setBackground(rounded(dark ? 0xff2d3038 : 0xfff3f5f9, 16));
-        if (previous == null) last.setAlpha(.58f);
-        else last.setOnClickListener(v -> { dismiss(); back.run(); });
-        sheet.addView(last, MATCH_PARENT, dp(ROW));
+        LinearLayout last = row("gallery_time", "返回上个位置", previous == null ? "暂无跳转记录" : previous);
+        views.cardRow(last, colors.surface, true, true);
+        if (previous == null) {
+            last.setEnabled(false);
+            last.setAlpha(.65f);
+        } else {
+            last.setOnClickListener(v -> { dismiss(); back.run(); });
+            ImageView arrow = views.icon("gallery_arrow_right_20", colors.muted);
+            arrow.setPadding(dp(14), 0, dp(14), 0);
+            last.addView(arrow, dp(48), dp(24));
+        }
+        sheet.addView(last, MATCH_PARENT, rowHeight);
         scroll = new ScrollView(activity);
+        scroll.setVerticalScrollBarEnabled(false);
         rows = column();
         scroll.addView(rows);
-        sheet.addView(scroll, new LinearLayout.LayoutParams(MATCH_PARENT, 0, 1));
+        LinearLayout.LayoutParams list = new LinearLayout.LayoutParams(MATCH_PARENT, 0, 1);
+        list.topMargin = dp(12);
+        sheet.addView(scroll, list);
         render();
         View decor = activity.getWindow().getDecorView();
         FrameLayout overlay = new FrameLayout(activity);
         overlay.setOnClickListener(v -> dismiss());
-        int height = Math.min((int)(decor.getHeight()*.88f), Math.max(dp(300), (int)(decor.getHeight()*.54f)));
-        overlay.addView(sheet, new FrameLayout.LayoutParams(Math.min(decor.getWidth(), dp(600)), height,
+        int content = dp(182) + rowHeight * (1 + Math.max(current.isEmpty() ? 0 : 1, places.size()));
+        int height = Math.min((int)(decor.getHeight()*.88f), content);
+        overlay.addView(sheet, new FrameLayout.LayoutParams(Math.min(decor.getWidth(), dp(640)), height,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         setContentView(overlay);
         w.setLayout(MATCH_PARENT, MATCH_PARENT);
-        int light = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-        w.getInsetsController().setSystemBarsAppearance(dark ? 0 : light, light);
     }
 
     private void scrollToEnd() { scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN)); }
     private int dp(int value) { return ToolbarCustomization.dp(host, value); }
-    private GradientDrawable rounded(int color, int radius) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(color);
-        bg.setCornerRadius(dp(radius));
-        return bg;
-    }
     private LinearLayout column() {
         LinearLayout v = new LinearLayout(host);
         v.setOrientation(LinearLayout.VERTICAL);
@@ -286,14 +293,20 @@ final class FolderPlaces extends Dialog {
     private LinearLayout row(String icon, String label, String path) {
         LinearLayout line = new LinearLayout(host);
         line.setGravity(Gravity.CENTER_VERTICAL);
-        TextView symbol = text(icon, 21, blue);
-        symbol.setGravity(Gravity.CENTER);
-        line.addView(symbol, dp(46), MATCH_PARENT);
+        line.setPadding(dp(16), 0, dp(4), 0);
+        ImageView symbol = views.icon(icon, colors.onPrimaryContainer);
+        symbol.setBackground(views.rounded(colors.primaryContainer, 12));
+        symbol.setPadding(dp(7), dp(7), dp(7), dp(7));
+        line.addView(symbol, dp(36), dp(36));
         LinearLayout labels = column();
         labels.setGravity(Gravity.CENTER_VERTICAL);
-        labels.setPadding(0,0,dp(8),0);
-        labels.addView(text(label.isEmpty() ? path : label, 16, ink));
-        labels.addView(text(path, 12, muted));
+        labels.setPadding(dp(12),0,dp(8),0);
+        labels.addView(text(label.isEmpty() ? path : label, 17, colors.text));
+        if (!label.isEmpty() && !label.equals(path)) {
+            TextView detail = text(path, 13, colors.secondary);
+            detail.setPadding(0, dp(2), 0, 0);
+            labels.addView(detail);
+        }
         line.addView(labels, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
         return line;
     }
@@ -304,7 +317,9 @@ final class FolderPlaces extends Dialog {
         for (Place p : places) {
             boolean here = path(p.trail).equals(path(current));
             saved |= here;
-            LinearLayout line = row(here ? "✓" : "★", p.label, path(p.trail));
+            LinearLayout line = row(here ? "gallery_right_20" : "gallery_folder_24", p.label, path(p.trail));
+            views.cardRow(line, colors.surface, rows.getChildCount() == 0, rows.getChildCount() == places.size() - 1);
+            line.setSelected(here);
             line.setOnClickListener(v -> {
                 try {
                     if (!here) FolderMemory.jump(host, key, p.trail);
@@ -312,33 +327,56 @@ final class FolderPlaces extends Dialog {
                 } catch (Exception e) { Toast.makeText(host, "无法打开该路径", Toast.LENGTH_SHORT).show(); }
             });
             line.setOnLongClickListener(v -> { edit(p); return true; });
-            TextView handle = text("☰", 18, muted);
-            handle.setGravity(Gravity.CENTER);
-            handle.setContentDescription("拖动排序");
+            LinearLayout handle = views.handle("拖动排序 · " + p.label);
+            handle.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+                @Override public void onInitializeAccessibilityNodeInfo(View v, AccessibilityNodeInfo info) {
+                    super.onInitializeAccessibilityNodeInfo(v, info);
+                    int index = places.indexOf(p);
+                    if (index > 0) info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01020001, "上移"));
+                    if (index < places.size()-1) info.addAction(new AccessibilityNodeInfo.AccessibilityAction(0x01020002, "下移"));
+                }
+                @Override public boolean performAccessibilityAction(View v, int action, Bundle args) {
+                    int index = places.indexOf(p);
+                    int to = index + (action == 0x01020001 ? -1 : 1);
+                    if ((action == 0x01020001 || action == 0x01020002) && index >= 0 && to >= 0 && to < places.size()) {
+                        places.add(to, places.remove(index));
+                        save();
+                        return true;
+                    }
+                    return super.performAccessibilityAction(v, action, args);
+                }
+            });
             handle.setOnTouchListener(new View.OnTouchListener() {
                 float start;
-                int from;
+                int from, over;
                 @Override public boolean onTouch(View view, MotionEvent e) {
                     switch (e.getActionMasked()) {
                         case MotionEvent.ACTION_DOWN:
                             view.getParent().requestDisallowInterceptTouchEvent(true);
-                            start = e.getRawY() - scroll.getScrollY();
-                            from = places.indexOf(p);
-                            line.setElevation(dp(6));
-                            line.setBackground(rounded(tint, 14));
+                            start = e.getRawY() + scroll.getScrollY();
+                            from = over = places.indexOf(p);
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                            line.setElevation(dp(3));
+                            line.setBackground(views.rounded(colors.primaryContainer, 16));
                             break;
                         case MotionEvent.ACTION_MOVE:
                             float delta = e.getRawY() - start + scroll.getScrollY();
-                            int to = Math.max(0, Math.min(places.size()-1, from + Math.round(delta/dp(ROW))));
+                            int to = Math.max(0, Math.min(places.size()-1, from + Math.round(delta/rowHeight)));
                             line.setTranslationY(delta);
-                            for (int i=0; i<places.size(); i++) if (i != from)
-                                rows.getChildAt(i).setTranslationY(i>from && i<=to ? -dp(ROW) : i<from && i>=to ? dp(ROW) : 0);
+                            if (to != over) {
+                                for (int i = Math.min(over, to); i <= Math.max(over, to); i++) {
+                                    if (i == from) continue;
+                                    int offset = i > from && i <= to ? -rowHeight : i < from && i >= to ? rowHeight : 0;
+                                    rows.getChildAt(i).animate().translationY(offset).setDuration(150).start();
+                                }
+                                over = to;
+                            }
                             int y = line.getTop() + Math.round(delta) - scroll.getScrollY();
                             if (y < 0) scroll.scrollBy(0,-dp(6));
-                            else if (y + dp(ROW) > scroll.getHeight()) scroll.scrollBy(0, dp(6));
+                            else if (y + rowHeight > scroll.getHeight()) scroll.scrollBy(0, dp(6));
                             break;
                         case MotionEvent.ACTION_UP:
-                            int target = Math.max(0, Math.min(places.size()-1, from + Math.round(line.getTranslationY()/dp(ROW))));
+                            int target = Math.max(0, Math.min(places.size()-1, from + Math.round(line.getTranslationY()/rowHeight)));
                             places.add(target, places.remove(from));
                             save();
                             break;
@@ -347,15 +385,21 @@ final class FolderPlaces extends Dialog {
                     return true;
                 }
             });
-            line.addView(handle, dp(46), MATCH_PARENT);
-            rows.addView(line, MATCH_PARENT, dp(ROW));
+            line.addView(handle, dp(48), dp(48));
+            rows.addView(line, MATCH_PARENT, rowHeight);
         }
-        add.setVisibility(current.isEmpty() ? View.GONE : View.VISIBLE);
+        add.setVisibility(current.isEmpty() ? View.INVISIBLE : View.VISIBLE);
         add.setEnabled(!saved);
-        add.setText(saved ? "已收藏" : "收藏当前路径");
-        TextView hint = text(places.isEmpty() ? "进入文件夹后，双击空白处即可收藏路径" : "长按编辑收藏，拖动右侧按钮排序", 13, muted);
+        add.setText(saved ? "已收藏" : "收藏");
+        add.setContentDescription(saved ? "已收藏当前路径" : "收藏当前路径");
+        add.setTextColor(saved ? colors.secondary : colors.primary);
+        String hintText = places.isEmpty()
+                ? (current.isEmpty() ? "进入文件夹后，双击空白处即可收藏路径" : "点右上角「收藏」保存当前路径")
+                : "长按编辑收藏，拖动右侧按钮排序";
+        TextView hint = ToolbarCustomization.text(host, hintText, 13, colors.secondary);
         hint.setGravity(Gravity.CENTER);
-        rows.addView(hint, MATCH_PARENT, dp(60));
+        hint.setPadding(dp(8), dp(16), dp(8), dp(16));
+        rows.addView(hint, MATCH_PARENT, WRAP_CONTENT);
     }
 
     private void edit(Place p) {
@@ -364,12 +408,10 @@ final class FolderPlaces extends Dialog {
         name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
         name.setText(p.label);
         name.selectAll();
-        new AlertDialog.Builder(host).setTitle("重命名收藏").setView(name)
-                .setPositiveButton("确定", (d,i) -> {
-                    String value = name.getText().toString().trim();
-                    if (!value.isEmpty()) { p.label = value; save(); }
-                }).setNegativeButton("取消", null)
-                .setNeutralButton("移除收藏", (d,i) -> { places.remove(p); save(); }).show();
+        views.dialog("重命名收藏", null, name, "确定", () -> {
+            String value = name.getText().toString().trim();
+            if (!value.isEmpty()) { p.label = value; save(); }
+        }, () -> { places.remove(p); save(); });
     }
 
     private void save() {

@@ -74,5 +74,5 @@ def audit(original, slim, manga):
 if __name__ == "__main__":
     photo = project/"dist"
     manga = project.parent/"Manga/dist"
-    audit(photo/"ugphoto-extracted-prototype.apk", photo/"ugphoto-slim.apk", False)
+    audit(photo/"ugphoto-miuix-full.apk", photo/"ugphoto-miuix-slim.apk", False)
     audit(manga/"ug-manga-1.23.0.apk", manga/"ug-manga-1.23.0-slim.apk", True)

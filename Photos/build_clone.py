@@ -13,6 +13,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 import zipfile
 from branding import launcher_overrides, splash_overrides
+from miuix_build import build_miuix
+from miuix_resources import theme_overrides
 from local_build import ANDROID_JAR, BT, JADX, JDK, ROOT, check_tools, sign
 
 PACKAGE = "dev.ugphoto.extracted"
@@ -117,7 +119,8 @@ def patch_manifest(data, application):
 
     activity_name = intern("activity")
     declarations = []
-    for component in ("dev.ugphoto.bridge.ToolbarEditorActivity", "dev.ugphoto.bridge.FolderSortSettingsActivity"):
+    for component in ("dev.ugphoto.bridge.ToolbarEditorActivity", "dev.ugphoto.bridge.FolderSortSettingsActivity",
+                      "dev.ugphoto.miuix.MiuixSortActivity"):
         attrs = attribute("name", component) + struct.pack("<IIIHBBI", intern(ANDROID), intern("exported"), NO_INDEX, 8, 0, 0x12, 0)
         activity = bytearray(struct.pack("<HHIII", 0x102, 16, 36 + len(attrs), 0, NO_INDEX)
             + struct.pack("<IIHHHHHH", NO_INDEX, activity_name, 20, 20, 2, 0, 0, 0) + attrs)
@@ -160,6 +163,7 @@ def run(*args):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--offline", action="store_true", help="Build MIUIX from the local Gradle cache")
     parser.add_argument("--slim", action="store_true", help="Shrink the existing full album build, preserving it")
     parser.add_argument("--application", default="com.ugreen.pro.ProApplication")
     parser.add_argument("--source-apk", default=str(ROOT / ".reference/ugreen-official-1.22.0.apk"))
@@ -187,12 +191,13 @@ def build_apk(project, args, source_apk, build):
     unsigned = build / "unsigned.apk"
     tools = BT
     java = JDK / "java.exe"
+    full = dist / "ugphoto-miuix-full.apk"
     if args.slim:
         from slim_apk import shrink
-        if not (dist / "ugphoto-extracted-prototype.apk").is_file():
+        if not full.is_file():
             raise SystemExit("Run build_clone.py without --slim first.")
-        shrink(dist / "ugphoto-extracted-prototype.apk", unsigned, tools, manga=False)
-        sign(project, build, dist / "ugphoto-slim.apk")
+        shrink(full, unsigned, tools, manga=False)
+        sign(project, build, dist / "ugphoto-miuix-slim.apk")
         return
     android = ANDROID_JAR
     jadx = JADX
@@ -214,11 +219,13 @@ def build_apk(project, args, source_apk, build):
     patch_classes = build / "patch-classes"
     patch_classes.mkdir()
     run(java.with_name("javac.exe"), "-encoding", "UTF-8", "-cp", jadx, "-d", patch_classes,
+        project / "LinkMiuix.java", project / "PatchMiuixColors.java",
         project / "RewriteBridgeTypes.java", project / "PatchAlbumUpload.java",
         project / "PatchNavigation.java", project / "PatchGalleryState.java", project / "PatchDeleteSafety.java",
         project / "PatchFolderSorting.java", project / "PatchLocalRotation.java", project / "PatchFolderTimeline.java")
 
     # Compile compile-only stubs and bridge classes (excluding legacy LoginActivity/LoginApi/RememberedPassword).
+    # Keep host API declarations on R8's classpath, never in the app's program inputs.
     compile_only = build / "compile-only"
     compile_only.mkdir()
     signatures = sorted((project / "compile-only").rglob("*.java"))
@@ -231,20 +238,31 @@ def build_apk(project, args, source_apk, build):
     sources = sorted(p for p in (project / "bridge").rglob("*.java") if p.name not in excluded)
     run(java.with_name("javac.exe"), "--release", "8", "-encoding", "UTF-8", "-cp",
         str(android) + ";" + str(compile_only), "-d", classes, *sources)
-    jar = build / "bridge.jar"
+    # Keep the compiled bridge available to local Android component tests as well.
+    jar = project / "build/bridge.jar"
     run(java.with_name("jar.exe"), "--create", "--file", jar, "-C", classes, ".")
+    stubs = build / "stubs.jar"
+    run(java.with_name("jar.exe"), "--create", "--file", stubs, "-C", compile_only, ".")
     dex_out = build / "bridge-dex"
     dex_out.mkdir()
-    run(java, "-cp", tools / "lib/d8.jar", "com.android.tools.r8.D8", "--lib", android, "--min-api", "26", "--output", dex_out, jar)
+    run(java, "-Xmx2g", "-cp", tools / "lib/d8.jar", "com.android.tools.r8.R8", "--release",
+        "--lib", android, "--min-api", "24", "--classpath", stubs, "--pg-conf", project / "bridge-r8.pro",
+        "--pg-map-output", project / "build/bridge-mapping.txt", "--output", dex_out, jar)
     rewritten_bridge = build / "bridge-rewritten.dex"
     run(java, "-Xmx1g", "-cp", str(patch_classes) + ";" + str(jadx), "RewriteBridgeTypes",
         dex_out / "classes.dex", rewritten_bridge)
 
+    feature, services = build_miuix(project, build, source_apk, jar, patch_classes,
+                                    [orig_dex / name for name in dex_names], args.offline)
+
     # Apply 1.22.0 DEX patchers.
+    theme4, theme5 = build / "theme4.dex", build / "theme5.dex"
+    run(java, "-Xmx2g", "-cp", str(patch_classes) + ";" + str(jadx), "PatchMiuixColors",
+        orig_dex / "classes4.dex", orig_dex / "classes5.dex", theme4, theme5)
     nav4 = build / "nav4.dex"
     nav5 = build / "nav5.dex"
     run(java, "-Xmx2g", "-cp", str(patch_classes) + ";" + str(jadx), "PatchNavigation",
-        orig_dex / "classes4.dex", orig_dex / "classes5.dex", nav4, nav5)
+        theme4, theme5, nav4, nav5)
 
     del4 = build / "del4.dex"
     delete_sidecar = build / "delete-sidecar.dex"
@@ -280,6 +298,7 @@ def build_apk(project, args, source_apk, build):
     with zipfile.ZipFile(source_apk) as source, zipfile.ZipFile(unsigned, "w") as target:
         branding = launcher_overrides(source, dist / "ugphoto-icon.png")
         branding.update(splash_overrides(source))
+        branding.update(theme_overrides(source))
         for entry in source.infolist():
             if re.fullmatch(r"classes\d*\.dex", entry.filename):
                 continue
@@ -298,10 +317,14 @@ def build_apk(project, args, source_apk, build):
         target.write(timeline_sidecar, "classes10.dex", compress_type=zipfile.ZIP_DEFLATED)
         target.write(delete_sidecar, "classes11.dex", compress_type=zipfile.ZIP_DEFLATED)
         target.write(rotation_sidecar, "classes12.dex", compress_type=zipfile.ZIP_DEFLATED)
+        target.write(feature, "classes13.dex", compress_type=zipfile.ZIP_DEFLATED)
+        for name, data in services.items():
+            target.writestr(name, data, compress_type=zipfile.ZIP_DEFLATED)
+        target.write(project / "MIUIX-LICENSE", "assets/ugphoto/MIUIX-LICENSE", compress_type=zipfile.ZIP_DEFLATED)
         target.write(project / "NOTICE.md", "assets/ugphoto/NOTICE.md", compress_type=zipfile.ZIP_DEFLATED)
         target.write(project / "UgPort-LICENSE", "assets/ugphoto/UgPort-LICENSE", compress_type=zipfile.ZIP_DEFLATED)
 
-    sign(project, build, dist / "ugphoto-extracted-prototype.apk")
+    sign(project, build, full)
 
 
 if __name__ == "__main__":

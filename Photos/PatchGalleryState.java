@@ -12,6 +12,7 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference;
 import com.android.tools.smali.dexlib2.immutable.*;
 import com.android.tools.smali.dexlib2.immutable.instruction.*;
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference;
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableFieldReference;
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableTypeReference;
 import com.android.tools.smali.dexlib2.writer.pool.DexPool;
 import java.util.*;
@@ -26,6 +27,74 @@ public final class PatchGalleryState {
     private static final String SETTINGS_CONTENT = "Ldo20;";
     private static final String SETTINGS = "Lso20;";
     private static final String TOOLBAR = "Lc01;";
+    private static final String SHEET = "Lyv80;";
+    private static final String CONTENT_PADDING = "Lx3y;";
+    private static final String CATEGORY_BAR = "Lb91;";
+    private static final String NAV_STYLE = "Ldev/ugphoto/bridge/NavigationBarStyle;";
+    private static final String ROWS = "Ldev/ugphoto/bridge/MiuixRows;";
+    private static final String SELECTION = "Ldev/ugphoto/bridge/SelectionSheet;";
+    private static final String OBJECT = "Ljava/lang/Object;";
+
+    private static int site(MutableMethodImplementation body, int offset, String expected) {
+        var code = body.getInstructions();
+        for (int index = 0; index < code.size(); index++) {
+            var instruction = code.get(index);
+            if (instruction.getLocation().getCodeAddress() == offset && instruction instanceof ReferenceInstruction ref
+                    && ref.getReference().toString().equals(expected)) return index;
+        }
+        throw new IllegalStateException("Expected " + expected + " at " + offset);
+    }
+
+    private static void modifier(MutableMethodImplementation body, int at, int source, int composer, int dest,
+                                 String owner, String name) {
+        body.addInstruction(at++, new BuilderInstruction35c(Opcode.INVOKE_STATIC, 2, source, composer, 0, 0, 0,
+                new ImmutableMethodReference(owner, name, List.of(OBJECT, OBJECT), OBJECT)));
+        body.addInstruction(at++, new BuilderInstruction11x(Opcode.MOVE_RESULT_OBJECT, dest));
+        body.addInstruction(at, new BuilderInstruction21c(Opcode.CHECK_CAST, dest, new ImmutableTypeReference("Lyar;")));
+    }
+
+    private static Method selection(Method method) {
+        var body = new MutableMethodImplementation(method.getImplementation());
+        switch (method.getDefiningClass()) {
+            case SHEET -> {
+                // v5 = native offset modifier, v9 = anchored state, v11 = viewport height,
+                // v10 = original overlap in pixels, v2 = composer. Keep the native drag anchors.
+                int i = site(body, 123, "Lpq30;->E(Lyar;Lfvi;)Lyar;") + 2;
+                body.addInstruction(i++, new BuilderInstruction35c(Opcode.INVOKE_STATIC, 5, 5, 9, 11, 10, 2,
+                        new ImmutableMethodReference(SELECTION, "frame", List.of(OBJECT, OBJECT, "I", "I", OBJECT), OBJECT)));
+                body.addInstruction(i++, new BuilderInstruction11x(Opcode.MOVE_RESULT_OBJECT, 5));
+                body.addInstruction(i, new BuilderInstruction21c(Opcode.CHECK_CAST, 5, new ImmutableTypeReference("Lyar;")));
+            }
+            case CONTENT_PADDING -> {
+                int i = site(body, 122, "Lqow;->a()F") + 2;
+                body.addInstruction(i++, new BuilderInstruction22c(Opcode.IGET_OBJECT, 0, 7,
+                        new ImmutableFieldReference(CONTENT_PADDING, "$anchoredDraggableState", "Ljr3;")));
+                body.addInstruction(i++, new BuilderInstruction35c(Opcode.INVOKE_STATIC, 2, 8, 0, 0, 0, 0,
+                        new ImmutableMethodReference(SELECTION, "contentPadding", List.of("F", OBJECT), "F")));
+                body.addInstruction(i, new BuilderInstruction11x(Opcode.MOVE_RESULT, 8));
+            }
+            case CATEGORY_BAR -> {
+                // Face/pet groups have a separate static row. Apply the native align/background
+                // modifier only on the parent and keep the undecorated input for Compose restarts.
+                var padding = new ImmutableMethodReference(TOOLBAR, "ugphoto$barPadding", List.of("Lc7a;", "I"), "F");
+                for (int pc : new int[]{221, 214}) {
+                    int i = site(body, pc, "Lha90;->b(Lc7a;I)F");
+                    body.replaceInstruction(i, new BuilderInstruction35c(Opcode.INVOKE_STATIC, 2, 7, 0, 0, 0, 0, padding));
+                }
+                int row = site(body, 207, "Lyar;->s(Lyar;)Lyar;");
+                body.removeInstruction(row + 1);
+                body.replaceInstruction(row, new BuilderInstruction12x(Opcode.MOVE_OBJECT, 1, 0));
+                body.removeInstruction(site(body, 200, "Lpsm;->i(Lc7a;Lyar;)V"));
+                int surface = site(body, 109, "Lx3q;->O(Lc7a;Lyar;)Lyar;");
+                var materialize = ((ReferenceInstruction) body.getInstructions().get(surface)).getReference();
+                body.replaceInstruction(surface, new BuilderInstruction35c(Opcode.INVOKE_STATIC, 2, 7, 4, 0, 0, 0, materialize));
+                modifier(body, surface, 14, 7, 4, NAV_STYLE, "categoryBar");
+            }
+            default -> throw new IllegalArgumentException(method.toString());
+        }
+        return new ImmutableMethod(method.getDefiningClass(), method.getName(), method.getParameters(), method.getReturnType(),
+                method.getAccessFlags(), method.getAnnotations(), method.getHiddenApiRestrictions(), body);
+    }
 
     private static Method alias(Method method) {
         return new ImmutableMethod(method.getDefiningClass(), "ugphoto$original$" + method.getName(),
@@ -55,9 +124,12 @@ public final class PatchGalleryState {
             offset += ins.getCodeUnits();
         }
         if (hits != sites.size()) throw new IllegalStateException("Missing toolbar dimensions");
+        var edited = new MutableMethodImplementation(new ImmutableMethodImplementation(body.getRegisterCount(),
+                code, body.getTryBlocks(), body.getDebugItems()));
+        // Decorate the resolved modifier, not the input captured by the restart lambda.
+        modifier(edited, site(edited, 727, "Lmoc0;->T(Lyar;JLeq20;)Lyar;"), 2, 13, 2, NAV_STYLE, "actionBar");
         methods.add(new ImmutableMethod(TOOLBAR, "ugphoto$original$a", method.getParameters(), "V", method.getAccessFlags(),
-                method.getAnnotations(), method.getHiddenApiRestrictions(),
-                new ImmutableMethodImplementation(body.getRegisterCount(), code, body.getTryBlocks(), body.getDebugItems())));
+                method.getAnnotations(), method.getHiddenApiRestrictions(), edited));
         methods.add(new ImmutableMethod(TOOLBAR, padding.getName(),
                 List.of(new ImmutableMethodParameter("Lc7a;", Set.of(), null), new ImmutableMethodParameter("I", Set.of(), null)),
                 "F", 0x1009, Set.of(), Set.of(), new ImmutableMethodImplementation(3, List.of(
@@ -81,12 +153,37 @@ public final class PatchGalleryState {
 
         for (ClassDef cls : dex.getClasses()) {
             String type = cls.getType();
-            if (!Set.of(HOME, HOME_LAYOUT, STATE, CONFIG, GALLERY, SETTINGS_CONTENT, TOOLBAR).contains(type)) {
+            if (!Set.of(HOME, HOME_LAYOUT, STATE, CONFIG, GALLERY, SETTINGS_CONTENT, SETTINGS, TOOLBAR, SHEET, CONTENT_PADDING, CATEGORY_BAR).contains(type)) {
                 classes.add(cls);
                 continue;
             }
             List<Method> methods = new ArrayList<>();
             for (Method method : cls.getMethods()) {
+                if (type.equals(SETTINGS) && Set.of("a", "c", "d", "h", "k").contains(method.getName())) {
+                    var style = new MutableMethodImplementation(method.getImplementation());
+                    if (method.getName().equals("h")) {
+                        // Keep the native separator's layout slot as a transparent group gap.
+                        int i = site(style, 61, "Lgs6;->d:J");
+                        style.replaceInstruction(i, new BuilderInstruction21s(Opcode.CONST_WIDE_16, 2, 0));
+                    } else {
+                        int pc = Map.of("a", 176, "c", 152, "d", 178, "k", 386).get(method.getName());
+                        int composer = Map.of("a", 11, "c", 5, "d", 5, "k", 0).get(method.getName());
+                        int i = site(style, pc, "Lmoc0;->T(Lyar;JLeq20;)Lyar;");
+                        int source = ((FiveRegisterInstruction) style.getInstructions().get(i)).getRegisterC();
+                        modifier(style, i, source, composer, source, ROWS, "card");
+                    }
+                    methods.add(new ImmutableMethod(type, method.getName(), method.getParameters(), method.getReturnType(),
+                            method.getAccessFlags(), method.getAnnotations(), method.getHiddenApiRestrictions(), style));
+                    patched.add(type + method.getName());
+                    continue;
+                }
+                if ((type.equals(SHEET) && method.getName().equals("invoke"))
+                        || (type.equals(CONTENT_PADDING) && method.getName().equals("invokeSuspend"))
+                        || (type.equals(CATEGORY_BAR) && method.getName().equals("e") && method.getParameterTypes().size() == 5)) {
+                    methods.add(selection(method));
+                    patched.add(type + method.getName());
+                    continue;
+                }
                 if (type.equals(HOME_LAYOUT) && method.getName().equals("n") && method.getImplementation() != null) {
                     var body = method.getImplementation();
                     List<Instruction> edited = new ArrayList<>();
@@ -108,7 +205,7 @@ public final class PatchGalleryState {
                     String name = "homeBar";
                     var body = new MutableMethodImplementation(method.getImplementation());
                     var helperRef = new ImmutableMethodReference(HOME, "ugphoto$"+name,
-                            List.of("Lyar;", "F", "Ljava/lang/Object;"), "Lyar;");
+                            List.of("Lyar;", "F", "Ljava/lang/Object;", "I"), "Lyar;");
                     int composer = -1;
                     for (int i = 0; i < body.getInstructions().size(); i++) {
                         var instruction = body.getInstructions().get(i);
@@ -125,8 +222,9 @@ public final class PatchGalleryState {
                         if (!target.equals("Ldq30;->g(Lyar;F)Lyar;")) continue;
                         if (composer < 0) throw new IllegalStateException("Missing home Composer");
                         var regs = (FiveRegisterInstruction) instruction;
-                        body.replaceInstruction(i, new BuilderInstruction35c(Opcode.INVOKE_STATIC, 3,
-                                regs.getRegisterC(), regs.getRegisterD(), composer, 0, 0, helperRef));
+                        // v13 holds the selected tab index also passed to each y1 icon/label pair.
+                        body.replaceInstruction(i, new BuilderInstruction35c(Opcode.INVOKE_STATIC, 4,
+                                regs.getRegisterC(), regs.getRegisterD(), composer, 13, 0, helperRef));
                         homeBars++;
                     }
                     methods.add(new ImmutableMethod(type, method.getName(), method.getParameters(), method.getReturnType(),
@@ -135,12 +233,13 @@ public final class PatchGalleryState {
                     methods.add(new ImmutableMethod(HOME, "ugphoto$"+name,
                             List.of(new ImmutableMethodParameter("Lyar;", Set.of(), null),
                                     new ImmutableMethodParameter("F", Set.of(), null),
-                                    new ImmutableMethodParameter("Ljava/lang/Object;", Set.of(), null)),
+                                    new ImmutableMethodParameter("Ljava/lang/Object;", Set.of(), null),
+                                    new ImmutableMethodParameter("I", Set.of(), null)),
                             "Lyar;", 0x1009, Set.of(), Set.of(),
-                            new ImmutableMethodImplementation(4, List.of(
-                                    new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 3, 1, 2, 3, 0, 0,
+                            new ImmutableMethodImplementation(5, List.of(
+                                    new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 4, 1, 2, 3, 4, 0,
                                             new ImmutableMethodReference("Ldev/ugphoto/bridge/NavigationBarStyle;", name,
-                                                    List.of("Ljava/lang/Object;", "F", "Ljava/lang/Object;"), "Ljava/lang/Object;")),
+                                                    List.of("Ljava/lang/Object;", "F", "Ljava/lang/Object;", "I"), "Ljava/lang/Object;")),
                                     new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0),
                                     new ImmutableInstruction21c(Opcode.CHECK_CAST, 0, new ImmutableTypeReference("Lyar;")),
                                     new ImmutableInstruction11x(Opcode.RETURN_OBJECT, 0)
@@ -197,9 +296,11 @@ public final class PatchGalleryState {
                         edited.add(instruction);
                     }
                     if (!inserted) throw new IllegalStateException("Missing first settings section in do20.invoke");
+                    var screen = new MutableMethodImplementation(new ImmutableMethodImplementation(body.getRegisterCount(),
+                            edited, body.getTryBlocks(), body.getDebugItems()));
+                    modifier(screen, site(screen, 48, "Ls1u;->D0(Lyar;Lb410;ZI)Lyar;"), 1, 12, 1, ROWS, "page");
                     methods.add(new ImmutableMethod(type, method.getName(), method.getParameters(), method.getReturnType(),
-                            method.getAccessFlags(), method.getAnnotations(), method.getHiddenApiRestrictions(),
-                            new ImmutableMethodImplementation(body.getRegisterCount(), edited, body.getTryBlocks(), body.getDebugItems())));
+                            method.getAccessFlags(), method.getAnnotations(), method.getHiddenApiRestrictions(), screen));
                     patched.add(type + method.getName());
                     continue;
                 }
@@ -221,8 +322,6 @@ public final class PatchGalleryState {
                     if (composerRegister < 0) throw new IllegalStateException("No toolbar Composer in c01.a");
                     var hook = new ImmutableMethodReference("Ldev/ugphoto/bridge/ToolbarCustomization;", "filter",
                             List.of("Ljava/util/List;", "Ljava/lang/Object;"), "Ljava/util/List;");
-                    var surface = new ImmutableMethodReference("Ldev/ugphoto/bridge/NavigationBarStyle;", "actionBar",
-                            List.of("Ljava/lang/Object;", "Ljava/lang/Object;"), "Ljava/lang/Object;");
                     if (!method.getParameterTypes().get(9).equals("J") || composerRegister != 21)
                         throw new IllegalStateException("Unexpected c01.a background arguments");
                     var tint = new ImmutableMethodReference("Ldev/ugphoto/bridge/NavigationBarStyle;", "actionTint",
@@ -242,9 +341,6 @@ public final class PatchGalleryState {
                             new ImmutableInstruction22x(Opcode.MOVE_OBJECT_FROM16, 1, composerRegister),
                             new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 3, 11, 12, 1, 0, 0, tint),
                             new ImmutableInstruction11x(Opcode.MOVE_RESULT_WIDE, 11),
-                            new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 2, 3, 1, 0, 0, 0, surface),
-                            new ImmutableInstruction11x(Opcode.MOVE_RESULT_OBJECT, 3),
-                            new ImmutableInstruction21c(Opcode.CHECK_CAST, 3, new ImmutableTypeReference("Lyar;")),
                             new ImmutableInstruction22x(Opcode.MOVE_OBJECT_FROM16, 0, 2),
                             new ImmutableInstruction22x(Opcode.MOVE_OBJECT_FROM16, 1, composerRegister),
                             new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 2, 0, 1, 0, 0, 0, hook),
@@ -328,14 +424,15 @@ public final class PatchGalleryState {
             var edited = new ImmutableClassDef(type, cls.getAccessFlags(), cls.getSuperclass(),
                     cls.getInterfaces(), cls.getSourceFile(), cls.getAnnotations(), cls.getFields(), methods);
             // Relocate heavy UI classes to sidecar DEX so classes4.dex stays well under 65,535 method refs.
-            (Set.of(GALLERY, SETTINGS_CONTENT, TOOLBAR).contains(type) ? overflow : classes).add(edited);
+            // PatchFolderTimeline still needs Lb91 in classes4 for the stock folder-cover reads.
+            (Set.of(GALLERY, SETTINGS_CONTENT, SETTINGS, TOOLBAR, SHEET, CONTENT_PADDING).contains(type) ? overflow : classes).add(edited);
         }
-        if (patched.size() != 9) throw new IllegalStateException("Expected nine gallery hooks: " + patched);
+        if (patched.size() != 17) throw new IllegalStateException("Expected 17 gallery hooks: " + patched);
         if (homeBars != 1) throw new IllegalStateException("Expected one home bottom-bar inset hook: " + homeBars);
         if (homeTints != 1) throw new IllegalStateException("Missing home tint");
         if (dividers != 1) throw new IllegalStateException("Expected one home divider: " + dividers);
         DexPool.writeTo(args[1], new ImmutableDexFile(dex.getOpcodes(), classes));
         DexPool.writeTo(args[2], new ImmutableDexFile(dex.getOpcodes(), overflow));
-        System.out.println("Patched 1.22.0 gallery state, folder visibility, custom settings and toolbar layout (9 hooks)");
+        System.out.println("Patched 1.22.0 gallery state, folder visibility, custom settings and toolbar layout (17 hooks)");
     }
 }
