@@ -6,14 +6,14 @@
 
 ## 下载与安装
 
-在搭载 64 位 ARM 处理器的 Android 设备上，下载所需的精简版 APK，安装后登录 NAS 即可。两个应用可以分别安装。[查看版本说明与 SHA-256 校验值](https://github.com/582856/UGREEN-APP/releases/latest)
+本分支提供[绿联相册 MIUIX 预发布版](https://github.com/582856/UGREEN-APP/releases/tag/1.1.0-miuix)。[相册和漫画的稳定版](https://github.com/582856/UGREEN-APP/releases/tag/v1.0.0)仍可下载。每个版本的发布页都附有 SHA-256 校验值。
 
-| 精简版下载 | 源码 | 适配的绿联云版本 | 独立包名 | 完整版 → 精简版 | 体积减少 |
-| --- | --- | --- | --- | ---: | ---: |
-| [绿联相册 APK](https://github.com/582856/UGREEN-APP/releases/latest/download/ugphoto-slim.apk) | [Photos](./Photos/) | 1.22.0（40565） | `dev.ugphoto.extracted` | 377.9 → 170.2 MB | 55.0% |
-| [绿联漫画 APK](https://github.com/582856/UGREEN-APP/releases/latest/download/ug-manga-1.23.0-slim.apk) | [Manga](./Manga/) | 1.23.0（41461） | `zephyr.ugmanga` | 384.9 → 145.4 MB | 62.2% |
+| 精简版下载 | 发布版本 | 源码 | 适配的绿联云版本 | 独立包名 | 大小 |
+| --- | --- | --- | --- | --- | ---: |
+| [绿联相册 APK](https://github.com/582856/UGREEN-APP/releases/download/1.1.0-miuix/ugphoto-miuix-slim.apk) | 1.1.0-miuix | [Photos](./Photos/) | 1.22.0（40565） | `dev.ugphoto.extracted` | 171.0 MB |
+| [绿联漫画 APK](https://github.com/582856/UGREEN-APP/releases/download/v1.0.0/ug-manga-1.23.0-slim.apk) | v1.0.0 | [Manga](./Manga/) | 1.23.0（41461） | `zephyr.ugmanga` | 145.4 MB |
 
-这是非官方的个人适配项目。两个版本均为 `arm64-v8a`。表中按 1 MB = 1,000,000 字节计算，比较的是同一应用精简前后的本地构建结果。
+两个应用都适用于 64 位 ARM Android 设备（`arm64-v8a`）。已安装相册 v1.0.0 的用户可直接覆盖安装以保留本地设置。预发布版与稳定版的包名和签名相同，会替换原有的独立相册。Android 系统中两者均显示基础版本号 1.22.0。
 
 ## 绿联相册
 
@@ -21,11 +21,12 @@
 
 ### 新增和改进
 
+- **MIUIX 界面**　排序设置采用 MIUIX 组件，登录页、图库、路径收藏和底栏编辑页统一适配明暗配色。切换首页标签时，选中背景随之滑动。
 - **文件夹时间线**　双指合拢从普通视图依次切到日、月、年，张开则反向切换。图片按时间平铺，切换有过渡动画，拖动右侧滚动条可按当前时间粒度定位。
 - **位置与排序记忆**　重新打开时恢复上次浏览的文件夹，每个文件夹单独记住视图。在「设置 → 自定义 → 排序设置」中关闭「全局一致」，即可按目录保存排序，也可以让新目录首次打开时沿用父目录的规则。
 - **路径收藏**　在图库首页或文件夹的空白处双击，打开收藏面板。长按可改名或移除，拖动可排序。跳到收藏目录后，在该目录使用系统返回手势可回到跳转前的位置，点左上角箭头可进入父目录。
 - **卡片与缩略图**　日、月、年视图统一使用圆角。文件夹左下显示名称，右下显示与普通视图相同的数量，可能包含视频。空目录使用默认封面并显示 0。
-- **悬浮底栏**　首页和预览页使用半透明底栏并适配手势导航。选中和预览两种场景可分别调整按钮顺序及显隐，照片和视频共用预览顺序，专属功能标注「仅照片」。
+- **悬浮底栏**　首页、多选和预览页的底栏都悬浮在系统导航区上方。选中和预览两种场景可分别调整按钮顺序及显隐，照片和视频共用预览顺序，专属功能标注「仅照片」。
 - **上传和预览**　选择整个本地相册时，文件直接上传到目标目录。旋转方向仅在本地保存，原文件不变。另处理了连接恢复、加载指示重复、新图缩略图刷新和删除结果核对。
 
 ## 绿联漫画
@@ -42,4 +43,4 @@
 
 ## 第三方说明
 
-绿联云及相关商标、程序和资源的权利归各自权利人所有。本项目与绿联官方无隶属关系。早期登录协议实现参考了 [UgPort](https://github.com/BlackHolesYvan/ugport)，详见[第三方说明](./Photos/NOTICE.md)和[原许可文本](./Photos/UgPort-LICENSE)。
+绿联云及相关商标、程序和资源的权利归各自权利人所有。本项目与绿联官方无隶属关系。相册使用 [MIUIX](https://github.com/compose-miuix-ui/miuix) 组件，遵循 [Apache License 2.0](./Photos/MIUIX-LICENSE)。早期登录协议实现参考了 [UgPort](https://github.com/BlackHolesYvan/ugport)，详见[第三方说明](./Photos/NOTICE.md)和[原许可文本](./Photos/UgPort-LICENSE)。

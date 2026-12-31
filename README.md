@@ -6,14 +6,14 @@ UGREEN Photos and UGREEN Manga are standalone Android apps for browsing photos a
 
 ## Download and install
 
-Download either slim APK on a 64-bit ARM Android device, install it, and sign in to your NAS. You can install each app independently. [Release notes and SHA-256 checksums](https://github.com/582856/UGREEN-APP/releases/latest)
+This branch contains the [MIUIX preview of UGREEN Photos](https://github.com/582856/UGREEN-APP/releases/tag/1.1.0-miuix). [Stable downloads for both apps](https://github.com/582856/UGREEN-APP/releases/tag/v1.0.0) remain available. Each release includes SHA-256 checksums.
 
-| Slim APK | Source | UGREEN NAS base | Package | Full → Slim | Reduction |
-| --- | --- | --- | --- | ---: | ---: |
-| [UGREEN Photos](https://github.com/582856/UGREEN-APP/releases/latest/download/ugphoto-slim.apk) | [Photos](./Photos/) | 1.22.0 (40565) | `dev.ugphoto.extracted` | 377.9 → 170.2 MB | 55.0% |
-| [UGREEN Manga](https://github.com/582856/UGREEN-APP/releases/latest/download/ug-manga-1.23.0-slim.apk) | [Manga](./Manga/) | 1.23.0 (41461) | `zephyr.ugmanga` | 384.9 → 145.4 MB | 62.2% |
+| Slim APK | Release | Source | UGREEN NAS base | Package | Size |
+| --- | --- | --- | --- | --- | ---: |
+| [UGREEN Photos](https://github.com/582856/UGREEN-APP/releases/download/1.1.0-miuix/ugphoto-miuix-slim.apk) | 1.1.0-miuix | [Photos](./Photos/) | 1.22.0 (40565) | `dev.ugphoto.extracted` | 171.0 MB |
+| [UGREEN Manga](https://github.com/582856/UGREEN-APP/releases/download/v1.0.0/ug-manga-1.23.0-slim.apk) | v1.0.0 | [Manga](./Manga/) | 1.23.0 (41461) | `zephyr.ugmanga` | 145.4 MB |
 
-This is an unofficial community project. Both builds target `arm64-v8a`. Sizes compare the full and slim builds of each standalone app, using 1 MB = 1,000,000 bytes.
+Both apps require a 64-bit ARM Android device (`arm64-v8a`). If you already use Photos v1.0.0, install the preview over it to keep your local settings. The preview uses the same package and signing certificate, so it replaces the stable Photos app. Android displays the base version 1.22.0 for both builds.
 
 ## UGREEN Photos
 
@@ -21,11 +21,12 @@ Sign in to your NAS, browse the gallery, smart categories, albums and folders, p
 
 ### What's new
 
+- **MIUIX interface.** Sort settings use MIUIX controls. The sign-in screen, gallery, favorite paths and toolbar editor share a light and dark color palette. A sliding highlight follows the selected tab.
 - **Folder timelines.** Pinch in to switch from the standard grid to day, month and year views. Spread two fingers to zoom back in. Photos stay in a continuous grid as you switch views. Drag the right-hand scrollbar to jump to a day, month or year.
 - **Folder preferences.** The app reopens your last folder and remembers each folder's view. Turn off global sorting under Settings → Customization → Sort settings to save a separate order for each folder. New folders can inherit their parent's order on the first visit.
 - **Favorite paths.** Double-tap empty space in the gallery or a folder to open your shortcuts. Long-press a shortcut to rename or remove it, or drag to reorder. At the destination, Android Back returns to your previous location. The top-left arrow opens the parent folder.
 - **Thumbnails.** Day, month and year views use rounded tiles. Each folder shows its name at the bottom left and its item count at the bottom right. The count matches the standard grid and may include videos. Empty folders show a default cover and a zero count.
-- **Floating toolbars.** Translucent bars on the home and preview screens accommodate gesture navigation. Reorder or hide actions separately for selection and preview. Photo and video previews share one layout, with photo-only actions marked in the editor.
+- **Floating toolbars.** The home, multi-select and preview bars float above the system navigation area. Reorder or hide actions separately for selection and preview. Photo and video previews share one layout, with photo-only actions marked in the editor.
 - **Uploads and previews.** Selecting a whole local album uploads its contents directly into the destination folder. Rotation is saved locally for display. Other fixes cover connection recovery, duplicate loading indicators, thumbnail refreshes and confirmation of deletion results.
 
 ## UGREEN Manga
@@ -42,4 +43,4 @@ Sign in to your NAS to browse the bookshelf, resume recent titles, explore the l
 
 ## Credits
 
-This project is independent of UGREEN. UGREEN software, trademarks and assets belong to their respective owners. Early work on the sign-in protocol drew on [UgPort](https://github.com/BlackHolesYvan/ugport). See the [third-party notice](./Photos/NOTICE.md) and [UgPort license](./Photos/UgPort-LICENSE).
+This project is independent of UGREEN. UGREEN software, trademarks and assets belong to their respective owners. Photos uses [MIUIX](https://github.com/compose-miuix-ui/miuix) under the [Apache License 2.0](./Photos/MIUIX-LICENSE). Early work on the sign-in protocol drew on [UgPort](https://github.com/BlackHolesYvan/ugport). See the [third-party notice](./Photos/NOTICE.md) and [UgPort license](./Photos/UgPort-LICENSE).
