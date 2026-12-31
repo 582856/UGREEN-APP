@@ -6,6 +6,7 @@ import android.graphics.BlendMode;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Region;
 import android.os.Build;
 import android.util.Log;
 import java.lang.reflect.Proxy;
@@ -21,7 +22,7 @@ final class HomeGlass {
     private final Path outline = new Path();
     private boolean reported;
 
-    private HomeGlass(Activity activity) {
+    HomeGlass(Activity activity) {
         density = activity.getResources().getDisplayMetrics().density;
         dark = (activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
@@ -59,12 +60,17 @@ final class HomeGlass {
         float w = Float.intBitsToFloat((int)(size >>> 32));
         float h = Float.intBitsToFloat((int)size);
         if (w <= 0 || h <= 0) return;
-        float radius = Math.min(h / 2, 32f * density);
+        paint(canvas, w, h, 32f);
+    }
+
+    Path paint(Canvas canvas, float w, float h, float cornerDp) {
+        float radius = Math.min(Math.min(w, h) / 2, cornerDp * density);
         outline.rewind();
         outline.addRoundRect(0, 0, w, h, radius, radius, Path.Direction.CW);
         int save = canvas.save();
         try {
-            canvas.clipOutPath(outline);
+            if (Build.VERSION.SDK_INT >= 26) canvas.clipOutPath(outline);
+            else canvas.clipPath(outline, Region.Op.DIFFERENCE);
             canvas.drawRoundRect(0, 0, w, h, radius, radius, shadow);
         } finally { canvas.restoreToCount(save); }
 
@@ -81,5 +87,6 @@ final class HomeGlass {
             reported = true;
             Log.i("UgPhotoBar", "Glass surface dp=" + Math.round(w/density) + "x" + Math.round(h/density));
         }
+        return outline;
     }
 }

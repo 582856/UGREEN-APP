@@ -6,13 +6,13 @@ the splash logo to '绿联云相册', and layers all standalone album features.
 """
 from pathlib import Path
 import argparse
-import copy
 import re
 import struct
 import subprocess
 from tempfile import TemporaryDirectory
 import zipfile
 from branding import launcher_overrides, splash_overrides
+from slim_apk import write_slim
 from local_build import ANDROID_JAR, BT, JADX, JDK, ROOT, check_tools, sign
 
 PACKAGE = "dev.ugphoto.extracted"
@@ -160,21 +160,20 @@ def run(*args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--slim", action="store_true", help="Shrink the existing full album build, preserving it")
+    parser.add_argument("--slim", action="store_true", help="Compatibility flag. Photos always builds the slim APK.")
     parser.add_argument("--application", default="com.ugreen.pro.ProApplication")
     parser.add_argument("--source-apk", default=str(ROOT / ".reference/ugreen-official-1.22.0.apk"))
     args = parser.parse_args()
 
     project = Path(__file__).resolve().parent
     source_apk = Path(args.source_apk)
-    if not args.slim and not source_apk.is_file():
+    if not source_apk.is_file():
         raise SystemExit(f"Missing official 1.22.0 APK: {source_apk}")
     check_tools()
-    if not args.slim:
-        from hashlib import file_digest
-        with source_apk.open("rb") as apk:
-            if file_digest(apk, "sha256").hexdigest() != "39d3b78b2b8323b7ae1f9ba554b01a50211308ae07ef789c389e261f0beaa03c":
-                raise SystemExit("Expected original 1.22.0 (40565) arm64 APK. See README.md.")
+    from hashlib import file_digest
+    with source_apk.open("rb") as apk:
+        if file_digest(apk, "sha256").hexdigest() != "39d3b78b2b8323b7ae1f9ba554b01a50211308ae07ef789c389e261f0beaa03c":
+            raise SystemExit("Expected original 1.22.0 (40565) arm64 APK. See README.md.")
 
     (project / "build").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=project / "build") as temp:
@@ -187,13 +186,6 @@ def build_apk(project, args, source_apk, build):
     unsigned = build / "unsigned.apk"
     tools = BT
     java = JDK / "java.exe"
-    if args.slim:
-        from slim_apk import shrink
-        if not (dist / "ugphoto-extracted-prototype.apk").is_file():
-            raise SystemExit("Run build_clone.py without --slim first.")
-        shrink(dist / "ugphoto-extracted-prototype.apk", unsigned, tools, manga=False)
-        sign(project, build, dist / "ugphoto-slim.apk")
-        return
     android = ANDROID_JAR
     jadx = JADX
 
@@ -231,11 +223,16 @@ def build_apk(project, args, source_apk, build):
     sources = sorted(p for p in (project / "bridge").rglob("*.java") if p.name not in excluded)
     run(java.with_name("javac.exe"), "--release", "8", "-encoding", "UTF-8", "-cp",
         str(android) + ";" + str(compile_only), "-d", classes, *sources)
-    jar = build / "bridge.jar"
+    # Keep the compiled bridge available to local Android component tests as well.
+    jar = project / "build/bridge.jar"
     run(java.with_name("jar.exe"), "--create", "--file", jar, "-C", classes, ".")
+    stubs = build / "stubs.jar"
+    run(java.with_name("jar.exe"), "--create", "--file", stubs, "-C", compile_only, ".")
     dex_out = build / "bridge-dex"
     dex_out.mkdir()
-    run(java, "-cp", tools / "lib/d8.jar", "com.android.tools.r8.D8", "--lib", android, "--min-api", "26", "--output", dex_out, jar)
+    run(java, "-Xmx2g", "-cp", tools / "lib/d8.jar", "com.android.tools.r8.R8", "--release",
+        "--lib", android, "--min-api", "24", "--classpath", stubs, "--pg-conf", project / "bridge-r8.pro",
+        "--pg-map-output", project / "build/bridge-mapping.txt", "--output", dex_out, jar)
     rewritten_bridge = build / "bridge-rewritten.dex"
     run(java, "-Xmx1g", "-cp", str(patch_classes) + ";" + str(jadx), "RewriteBridgeTypes",
         dex_out / "classes.dex", rewritten_bridge)
@@ -277,19 +274,12 @@ def build_apk(project, args, source_apk, build):
         orig_dex / "classes6.dex", upload6)
 
     # Package unsigned APK.
-    with zipfile.ZipFile(source_apk) as source, zipfile.ZipFile(unsigned, "w") as target:
+    with zipfile.ZipFile(source_apk) as source, zipfile.ZipFile(unsigned, "w", compresslevel=9) as target:
         branding = launcher_overrides(source, dist / "ugphoto-icon.png")
         branding.update(splash_overrides(source))
-        for entry in source.infolist():
-            if re.fullmatch(r"classes\d*\.dex", entry.filename):
-                continue
-            if entry.filename.startswith("META-INF/") and entry.filename.upper().endswith((".SF", ".RSA", ".DSA", ".EC", "MANIFEST.MF")):
-                continue
-            contents = branding[entry.filename] if entry.filename in branding else source.read(entry)
-            if entry.filename == "AndroidManifest.xml":
-                contents = patch_manifest(contents, args.application)
-            info = copy.copy(entry)
-            target.writestr(info, contents)
+        branding["AndroidManifest.xml"] = patch_manifest(source.read("AndroidManifest.xml"), args.application)
+        removed = write_slim(source, target, build, tools, manga=False, overrides=branding, skip=dex_names)
+        print(f"Removed {removed} files from the album build")
 
         patched_map = {"classes.dex": rot1, "classes4.dex": rot4, "classes5.dex": nav5, "classes6.dex": upload6}
         for name in dex_names:
@@ -301,7 +291,7 @@ def build_apk(project, args, source_apk, build):
         target.write(project / "NOTICE.md", "assets/ugphoto/NOTICE.md", compress_type=zipfile.ZIP_DEFLATED)
         target.write(project / "UgPort-LICENSE", "assets/ugphoto/UgPort-LICENSE", compress_type=zipfile.ZIP_DEFLATED)
 
-    sign(project, build, dist / "ugphoto-extracted-prototype.apk")
+    sign(project, build, dist / "ugphoto-slim.apk")
 
 
 if __name__ == "__main__":

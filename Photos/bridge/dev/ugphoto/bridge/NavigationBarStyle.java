@@ -19,7 +19,7 @@ public final class NavigationBarStyle {
     }
 
     public static void edgeToEdge(Activity activity) {
-        if (!applies(activity)) return;
+        if (!applies(activity) || android.os.Build.VERSION.SDK_INT < 30) return;
         View decor = activity.getWindow().getDecorView();
         View content = decor.findViewById(android.R.id.content);
         if (content == null) return;
@@ -42,11 +42,15 @@ public final class NavigationBarStyle {
         }
     }
 
-    private static Object floating(Object modifier, boolean home, Object composer) throws Exception {
+    static boolean album(Activity host) {
+        return host != null && host.getClass().getName().startsWith("com.ugreen.modulescore.album.");
+    }
+
+    private static Object floating(Object modifier, boolean home, Activity host, float bottom) throws Exception {
         Class<?> type = Class.forName("yar");
         Object outer = Class.forName("uar").getField("a").get(null);
         // A Compose restart can pass the already decorated action modifier back to c01.
-        if (!home && modifier != outer) return modifier;
+        // Decorate only after the host resolves it, leaving the captured argument unchanged.
         if (!home || android.os.Build.VERSION.SDK_INT >= 35) {
             Method p = navBarsPadding;
             if (p == null) navBarsPadding = p = Class.forName("zbj").getMethod("Y", type);
@@ -54,16 +58,10 @@ public final class NavigationBarStyle {
         }
         float side = home ? 26f : 14f;
         outer = Class.forName("b8a0").getMethod("L", type, float.class, float.class, float.class, float.class)
-                .invoke(null, outer, side, 5f, side, 7f);
+                .invoke(null, outer, side, 5f, side, bottom);
         Object shape = Class.forName("dm00").getMethod("a", float.class).invoke(null, 32f);
-        Activity host = (Activity) ToolbarCustomization.localField(composer, "e1o", "a");
-        if (host != null && (home || ToolbarLayout.PREVIEW.equals(ToolbarCustomization.scope(host)))) {
-            outer = HomeGlass.wrap(outer, host);
-            outer = Class.forName("zn80").getMethod("v", type, Class.forName("eq20")).invoke(null, outer, shape);
-        } else {
-            outer = Class.forName("usm").getMethod("Q", type, float.class, Class.forName("eq20"),
-                    long.class, long.class, int.class).invoke(null, outer, 7f, shape, 0L, 0L, 28);
-        }
+        if (host != null) outer = HomeGlass.wrap(outer, host);
+        outer = Class.forName("zn80").getMethod("v", type, Class.forName("eq20")).invoke(null, outer, shape);
         return type.getMethod("s", type).invoke(outer, modifier);
     }
 
@@ -82,7 +80,7 @@ public final class NavigationBarStyle {
     public static float actionPadding(float original, Object composer, int id) {
         try {
             Activity host = (Activity) ToolbarCustomization.localField(composer, "e1o", "a");
-            if (host != null && ToolbarLayout.PREVIEW.equals(ToolbarCustomization.scope(host)))
+            if (album(host))
                 return id == 0x7f0700df ? 0f : 3f;
         } catch (Exception e) { android.util.Log.w("UgPhotoBar", "Preview padding unavailable"); }
         return original;
@@ -91,16 +89,31 @@ public final class NavigationBarStyle {
     public static long actionTint(long color, Object composer) {
         try {
             Activity host = (Activity) ToolbarCustomization.localField(composer, "e1o", "a");
-            if (host != null && ToolbarLayout.PREVIEW.equals(ToolbarCustomization.scope(host)))
-                return tint(color, .62f);
+            if (album(host))
+                return tint(color, ToolbarLayout.PREVIEW.equals(ToolbarCustomization.scope(host)) ? .62f : .72f);
         } catch (Exception e) { android.util.Log.w("UgPhotoBar", "Preview tint unavailable"); }
         return color;
     }
 
     public static Object actionBar(Object modifier, Object composer) {
-        try { return floating(modifier, false, composer); }
+        try {
+            Activity host = (Activity) ToolbarCustomization.localField(composer, "e1o", "a");
+            // In multi-select mode the draggable parent owns both the surface and the touch offset.
+            if (!album(host) || !ToolbarLayout.PREVIEW.equals(ToolbarCustomization.scope(host))) return modifier;
+            return floating(modifier, false, host, 7f);
+        }
         catch (Exception e) {
             android.util.Log.w("UgPhotoBar", "Action surface: " + e.getClass().getSimpleName());
+            return modifier;
+        }
+    }
+
+    public static Object categoryBar(Object modifier, Object composer) {
+        try {
+            Activity host = (Activity) ToolbarCustomization.localField(composer, "e1o", "a");
+            return album(host) ? floating(modifier, false, host, SelectionGeometry.GAP_DP) : modifier;
+        } catch (Exception e) {
+            android.util.Log.w("UgPhotoBar", "Category surface unavailable");
             return modifier;
         }
     }
@@ -114,7 +127,10 @@ public final class NavigationBarStyle {
                 fillWidth = w;
             }
             Object width = w.invoke(null, modifier, fraction);
-            try { return floating(width, true, composer); }
+            try {
+                Activity host = (Activity) ToolbarCustomization.localField(composer, "e1o", "a");
+                return floating(width, true, host, 7f);
+            }
             catch (Exception e) { android.util.Log.w("UgPhotoBar", "Home surface: " + e.getClass().getSimpleName()); }
             if (android.os.Build.VERSION.SDK_INT >= 35) {
                 Method p = navBarsPadding;
