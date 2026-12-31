@@ -6,7 +6,6 @@ the splash logo to '绿联云相册', and layers all standalone album features.
 """
 from pathlib import Path
 import argparse
-import copy
 import re
 import struct
 import subprocess
@@ -15,6 +14,7 @@ import zipfile
 from branding import launcher_overrides, splash_overrides
 from miuix_build import build_miuix
 from miuix_resources import theme_overrides
+from slim_apk import write_slim
 from local_build import ANDROID_JAR, BT, JADX, JDK, ROOT, check_tools, sign
 
 PACKAGE = "dev.ugphoto.extracted"
@@ -164,21 +164,20 @@ def run(*args):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--offline", action="store_true", help="Build MIUIX from the local Gradle cache")
-    parser.add_argument("--slim", action="store_true", help="Shrink the existing full album build, preserving it")
+    parser.add_argument("--slim", action="store_true", help="Compatibility flag. Photos always builds the slim APK.")
     parser.add_argument("--application", default="com.ugreen.pro.ProApplication")
     parser.add_argument("--source-apk", default=str(ROOT / ".reference/ugreen-official-1.22.0.apk"))
     args = parser.parse_args()
 
     project = Path(__file__).resolve().parent
     source_apk = Path(args.source_apk)
-    if not args.slim and not source_apk.is_file():
+    if not source_apk.is_file():
         raise SystemExit(f"Missing official 1.22.0 APK: {source_apk}")
     check_tools()
-    if not args.slim:
-        from hashlib import file_digest
-        with source_apk.open("rb") as apk:
-            if file_digest(apk, "sha256").hexdigest() != "39d3b78b2b8323b7ae1f9ba554b01a50211308ae07ef789c389e261f0beaa03c":
-                raise SystemExit("Expected original 1.22.0 (40565) arm64 APK. See README.md.")
+    from hashlib import file_digest
+    with source_apk.open("rb") as apk:
+        if file_digest(apk, "sha256").hexdigest() != "39d3b78b2b8323b7ae1f9ba554b01a50211308ae07ef789c389e261f0beaa03c":
+            raise SystemExit("Expected original 1.22.0 (40565) arm64 APK. See README.md.")
 
     (project / "build").mkdir(exist_ok=True)
     with TemporaryDirectory(dir=project / "build") as temp:
@@ -191,14 +190,6 @@ def build_apk(project, args, source_apk, build):
     unsigned = build / "unsigned.apk"
     tools = BT
     java = JDK / "java.exe"
-    full = dist / "ugphoto-miuix-full.apk"
-    if args.slim:
-        from slim_apk import shrink
-        if not full.is_file():
-            raise SystemExit("Run build_clone.py without --slim first.")
-        shrink(full, unsigned, tools, manga=False)
-        sign(project, build, dist / "ugphoto-miuix-slim.apk")
-        return
     android = ANDROID_JAR
     jadx = JADX
 
@@ -295,20 +286,13 @@ def build_apk(project, args, source_apk, build):
         orig_dex / "classes6.dex", upload6)
 
     # Package unsigned APK.
-    with zipfile.ZipFile(source_apk) as source, zipfile.ZipFile(unsigned, "w") as target:
+    with zipfile.ZipFile(source_apk) as source, zipfile.ZipFile(unsigned, "w", compresslevel=9) as target:
         branding = launcher_overrides(source, dist / "ugphoto-icon.png")
         branding.update(splash_overrides(source))
         branding.update(theme_overrides(source))
-        for entry in source.infolist():
-            if re.fullmatch(r"classes\d*\.dex", entry.filename):
-                continue
-            if entry.filename.startswith("META-INF/") and entry.filename.upper().endswith((".SF", ".RSA", ".DSA", ".EC", "MANIFEST.MF")):
-                continue
-            contents = branding[entry.filename] if entry.filename in branding else source.read(entry)
-            if entry.filename == "AndroidManifest.xml":
-                contents = patch_manifest(contents, args.application)
-            info = copy.copy(entry)
-            target.writestr(info, contents)
+        branding["AndroidManifest.xml"] = patch_manifest(source.read("AndroidManifest.xml"), args.application)
+        removed = write_slim(source, target, build, tools, manga=False, overrides=branding, skip=dex_names)
+        print(f"Removed {removed} files from the album build")
 
         patched_map = {"classes.dex": rot1, "classes4.dex": rot4, "classes5.dex": nav5, "classes6.dex": upload6}
         for name in dex_names:
@@ -324,7 +308,7 @@ def build_apk(project, args, source_apk, build):
         target.write(project / "NOTICE.md", "assets/ugphoto/NOTICE.md", compress_type=zipfile.ZIP_DEFLATED)
         target.write(project / "UgPort-LICENSE", "assets/ugphoto/UgPort-LICENSE", compress_type=zipfile.ZIP_DEFLATED)
 
-    sign(project, build, full)
+    sign(project, build, dist / "ugphoto-miuix-slim.apk")
 
 
 if __name__ == "__main__":

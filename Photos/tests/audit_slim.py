@@ -2,7 +2,9 @@
 from hashlib import file_digest
 from io import BytesIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import unquote
+import argparse
 import re
 import subprocess
 import sys
@@ -13,7 +15,7 @@ from PIL import Image, ImageChops
 
 project = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(project))
-from local_build import BT as bt, JDK
+from local_build import BT as bt, JDK, ROOT
 
 java = JDK / "java.exe"
 
@@ -24,7 +26,9 @@ def signer(path):
 
 
 def audit(original, slim, manga):
-    assert signer(original) == signer(slim)
+    certificate = signer(slim)
+    if manga:
+        assert signer(original) == certificate
     subprocess.run([bt/"zipalign.exe", "-c", "-P", "16", "4", slim], check=True)
     table = subprocess.check_output([bt/"aapt2.exe", "dump", "resources", slim])
     with ZipFile(original) as base, ZipFile(slim) as apk:
@@ -34,9 +38,26 @@ def audit(original, slim, manga):
         assert len(paths) > 4000
         missing = {p.decode() for p in paths} - files
         assert not missing, sorted(missing)[:3]
-        assert apk.read("AndroidManifest.xml") == base.read("AndroidManifest.xml")
+        expected = base.read("AndroidManifest.xml")
+        patched = set()
+        icons = {}
+        if not manga:
+            # The Photos input is the original vendor APK. Only the patched DEX files may differ.
+            from build_clone import patch_manifest
+            from branding import launcher_overrides
+            expected = patch_manifest(expected, "com.ugreen.pro.ProApplication")
+            patched = {"classes.dex", "classes4.dex", "classes5.dex", "classes6.dex"}
+            assert {n for n in files if n.endswith(".dex")} == {"classes.dex", *(f"classes{i}.dex" for i in range(2, 14))}
+            with TemporaryDirectory() as work:
+                icons = launcher_overrides(base, Path(work)/"icon.png")
+            for path, data in icons.items():
+                assert apk.read(path) == data, path
+        assert apk.read("AndroidManifest.xml") == expected
         assert apk.getinfo("resources.arsc").compress_type == 0
         for path in base.namelist():
+            if path in patched:
+                assert apk.read(path) != base.read(path), path
+                continue
             if path.endswith(".dex") or path.startswith(("assets/flutter_assets/packages/ug_auth_login/",
                     "assets/flutter_assets/packages/ug_safety_verification/", "assets/models/",
                     "assets/flutter_assets/packages/ug_comic/" if manga else "assets/cfg/")):
@@ -59,7 +80,7 @@ def audit(original, slim, manga):
         assert all("assets/flutter_assets/" + key.decode() in available for key in indexed)
         changed = 0
         for p in files:
-            if not p.endswith(".webp") or apk.getinfo(p).CRC == base.getinfo(p).CRC:
+            if p in icons or not p.endswith(".webp") or apk.getinfo(p).CRC == base.getinfo(p).CRC:
                 continue
             with Image.open(BytesIO(base.read(p))) as a, Image.open(BytesIO(apk.read(p))) as b:
                 assert a.size == b.size and a.n_frames == b.n_frames == 1, p
@@ -72,7 +93,12 @@ def audit(original, slim, manga):
 
 
 if __name__ == "__main__":
-    photo = project/"dist"
-    manga = project.parent/"Manga/dist"
-    audit(photo/"ugphoto-miuix-full.apk", photo/"ugphoto-miuix-slim.apk", False)
-    audit(manga/"ug-manga-1.23.0.apk", manga/"ug-manga-1.23.0-slim.apk", True)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--source-apk", type=Path, default=ROOT/".reference/ugreen-official-1.22.0.apk")
+    parser.add_argument("--manga", action="store_true", help="Check the separate manga build instead")
+    args = parser.parse_args()
+    if args.manga:
+        manga = project.parent/"Manga/dist"
+        audit(manga/"ug-manga-1.23.0.apk", manga/"ug-manga-1.23.0-slim.apk", True)
+    else:
+        audit(args.source_apk, project/"dist/ugphoto-miuix-slim.apk", False)

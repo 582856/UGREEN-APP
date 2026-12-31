@@ -110,7 +110,7 @@ def ids(aapt, apk):
     return {m[2].decode(): int(m[1], 16) for m in re.finditer(rb"resource (0x\w+) ([^\r\n ]+)", dump)}
 
 
-def resources(source, work, aapt, manga):
+def resources(source, work, aapt, manga, overrides):
     # Feed AAPT2 only the compiled Android resources. Keep XML references, names, and IDs
     # stable for existing DEX instructions and calls to Resources.getIdentifier.
     original, reduced, config = work/"resources.apk", work/"reduced.apk", work/"resources.cfg"
@@ -120,7 +120,7 @@ def resources(source, work, aapt, manga):
         for path in source.namelist():
             if path not in ("AndroidManifest.xml", "resources.arsc") and not path.startswith("res/"):
                 continue
-            data = source.read(path)
+            data = overrides[path] if path in overrides else source.read(path)
             bundle.writestr(path, data)
             if path.endswith(".xml"):
                 xml_ids.update(v[0] for v in struct.iter_unpack("<I", data))
@@ -147,26 +147,40 @@ def resources(source, work, aapt, manga):
         return result.read("resources.arsc"), {n for n in source.namelist() if n.startswith("res/") and n not in result.NameToInfo}
 
 
+def write_slim(source, target, work, tools, manga, overrides=None, skip=()):
+    # Optimize the patched resources directly so Photos never needs a full intermediate APK.
+    changes = dict(overrides or {})
+    names = set(source.namelist())
+    table, removed = resources(source, work, tools/"aapt2.exe", manga, changes)
+    removed.update(path for path in names if omit(path, names, manga))
+    changes["resources.arsc"] = table
+    changes[MANIFEST] = flutter_index(source.read(MANIFEST), names - removed)
+    with ThreadPoolExecutor(max_workers=3) as workers:
+        artwork = {}
+        for entry in source.infolist():
+            path = entry.filename
+            if path in removed or not path.endswith(".webp") or not path.rsplit("/", 1)[-1].startswith(GUIDES):
+                continue
+            if (len(changes[path]) if path in changes else entry.file_size) > 50000:
+                artwork[path] = workers.submit(guide_webp, changes[path] if path in changes else source.read(entry))
+        for entry in source.infolist():
+            path = entry.filename
+            if path in removed or path in skip or re.fullmatch(r"META-INF/(?:[^/]+\.(?:SF|RSA|DSA|EC)|MANIFEST\.MF)", path, re.I):
+                continue
+            if path in artwork:
+                data = artwork[path].result()
+            else:
+                data = changes[path] if path in changes else source.read(entry)
+            target.writestr(copy.copy(entry), data, compresslevel=9 if entry.compress_type == ZIP_DEFLATED else None)
+    return len(removed)
+
+
 def shrink(full, unsigned, tools, manga):
     with ZipFile(full) as source:
         names = set(source.namelist())
         required = "classes9.dex" if manga else "classes12.dex"
         if required not in names or "lib/arm64-v8a/libapp.so" not in names:
             raise ValueError("Expected the standalone full build")
-        table, removed = resources(source, unsigned.parent, tools/"aapt2.exe", manga)
-        removed.update(path for path in names if omit(path, names, manga))
-        changes = {"resources.arsc": table, MANIFEST: flutter_index(source.read(MANIFEST), names - removed)}
-        with ThreadPoolExecutor(max_workers=3) as workers, ZipFile(unsigned, "w") as target:
-            artwork = {e.filename: workers.submit(guide_webp, source.read(e)) for e in source.infolist()
-                       if e.filename not in removed and e.filename.endswith(".webp") and e.file_size > 50000
-                       and e.filename.rsplit("/", 1)[-1].startswith(GUIDES)}
-            for entry in source.infolist():
-                path = entry.filename
-                if path in removed or re.fullmatch(r"META-INF/(?:[^/]+\.(?:SF|RSA|DSA|EC)|MANIFEST\.MF)", path, re.I):
-                    continue
-                if path in artwork:
-                    data = artwork[path].result()
-                else:
-                    data = changes[path] if path in changes else source.read(entry)
-                target.writestr(copy.copy(entry), data, compresslevel=9 if entry.compress_type == ZIP_DEFLATED else None)
-    print(f"Removed {len(removed)} files from {full.name}, unsigned size {unsigned.stat().st_size:,} bytes")
+        with ZipFile(unsigned, "w") as target:
+            removed = write_slim(source, target, unsigned.parent, tools, manga)
+    print(f"Removed {removed} files from {full.name}, unsigned size {unsigned.stat().st_size:,} bytes")
